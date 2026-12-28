@@ -57,16 +57,17 @@ export default function App() {
   const [waiting, setWaiting] = useState(0)
   const [room, setRoom] = useState<Room | null>(null)
   const [seatNumber, setSeatNumber] = useState<number | null>(null)
+  const [selectedMode, setSelectedMode] = useState<8 | 12>(12)
 
   const t = language === 'KY'
     ? {
         play: 'Оюнга кирүү', online: 'Сиз Telegram аркылуу кирдиңиз', players: 'оюнчу', games: 'Оюндар',
         rating: 'Рейтинг', profile: 'Профиль', vip: 'VIP мүмкүнчүлүктөр',
-        find: '12 оюнчуну издөө', description: 'Кыргызстандын онлайн мафия дүйнөсүнө кошул!',
+        find: 'Оюн режимин тандаңыз', description: 'Кыргызстандын онлайн мафия дүйнөсүнө кошул!',
         rules: 'Оюндун эрежелери', voice: 'Үн менен оюн', free: 'Акысыз оюн',
         login: 'Telegram аркылуу кириңиз', loading: 'Текшерилүүдө...',
         authFail: 'Telegram авторизациясы ишке ашкан жок.', retry: 'Кайра текшерүү',
-        waitTitle: 'Оюнчулар изделүүдө', waitText: '12 оюнчу чогулганда оюн бөлмөсү автоматтык түзүлөт.',
+        waitTitle: 'Оюнчулар изделүүдө', waitText: 'Тандалган сандагы оюнчу чогулганда бөлмө автоматтык түзүлөт.',
         back: 'Башкы бетке', signed: 'Telegram аркылуу кирдиңиз',
         waitingCount: 'Кезекте', start: 'Издөөнү баштоо', searching: 'Оюн изделүүдө...',
         found: 'Оюн бөлмөсү табылды!', seat: 'Сиздин ордуңуз', roomCode: 'Бөлмө коду',
@@ -77,11 +78,11 @@ export default function App() {
     : {
         play: 'Начать игру', online: 'Вы вошли через Telegram', players: 'игроков', games: 'Игры',
         rating: 'Рейтинг', profile: 'Профиль', vip: 'VIP возможности',
-        find: 'Найти 12 игроков', description: 'Присоединяйся к онлайн-мафии Кыргызстана!',
+        find: 'Выберите режим игры', description: 'Присоединяйся к онлайн-мафии Кыргызстана!',
         rules: 'Правила игры', voice: 'Голосовая игра', free: 'Бесплатная игра',
         login: 'Войдите через Telegram', loading: 'Проверка...',
         authFail: 'Не удалось выполнить авторизацию Telegram.', retry: 'Повторить проверку',
-        waitTitle: 'Ищем игроков', waitText: 'Когда соберутся 12 игроков, комната создастся автоматически.',
+        waitTitle: 'Ищем игроков', waitText: 'Когда соберётся выбранное количество игроков, комната создастся автоматически.',
         back: 'На главную', signed: 'Вы вошли через Telegram',
         waitingCount: 'В очереди', start: 'Начать поиск', searching: 'Ищем игру...',
         found: 'Игровая комната найдена!', seat: 'Ваше место', roomCode: 'Код комнаты',
@@ -137,7 +138,7 @@ export default function App() {
     const response = await fetch(`${API_URL}/api/matchmaking/status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ initData })
+      body: JSON.stringify({ initData, maxPlayers: selectedMode })
     })
     const data = await response.json().catch(() => ({}))
     if (!response.ok || !data.ok) throw new Error(data.error || 'Status check failed')
@@ -145,15 +146,16 @@ export default function App() {
       setRoom(data.room as Room)
       setSeatNumber(typeof data.seat_number === 'number' ? data.seat_number : null)
       setSearching(false)
-      setWaiting(12)
+      setWaiting(selectedMode)
     } else {
       setWaiting(Number(data.waiting) || 0)
       setSearching(Boolean(data.searching))
     }
-  }, [])
+  }, [selectedMode])
 
-  const startSearch = async () => {
+  const startSearch = async (mode: 8 | 12 = selectedMode) => {
     if (!profile || matchLoading) return
+    setSelectedMode(mode)
     setTab('matchmaking')
     setMatchLoading(true)
     setMatchError('')
@@ -165,7 +167,7 @@ export default function App() {
       const response = await fetch(`${API_URL}/api/matchmaking/join`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ initData })
+        body: JSON.stringify({ initData, maxPlayers: mode })
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok || !data.ok) throw new Error(data.error || 'Matchmaking failed')
@@ -173,7 +175,7 @@ export default function App() {
         setRoom(data.room as Room)
         setSeatNumber(typeof data.seat_number === 'number' ? data.seat_number : null)
         setSearching(false)
-        setWaiting(12)
+        setWaiting(mode)
       } else {
         setSearching(true)
         setWaiting(Number(data.waiting) || 1)
@@ -244,11 +246,22 @@ export default function App() {
               <div><Mic /><strong>LIVE</strong><small>{t.voice}</small></div>
             </div>
 
-            <button className="play-button" onClick={() => void startSearch()} disabled={!profile || matchLoading}>
+            <div className="mode-picker">
+              <p className="mode-title">{language === 'KY' ? 'Оюнчулардын санын тандаңыз' : 'Выберите количество игроков'}</p>
+              <div className="mode-grid">
+                <button className={`mode-option ${selectedMode === 8 ? 'selected' : ''}`} onClick={() => setSelectedMode(8)} disabled={matchLoading}>
+                  <strong>8</strong><span>{language === 'KY' ? 'Тез оюн' : 'Быстрая игра'}</span><small>{language === 'KY' ? '8 оюнчу' : '8 игроков'}</small>
+                </button>
+                <button className={`mode-option ${selectedMode === 12 ? 'selected' : ''}`} onClick={() => setSelectedMode(12)} disabled={matchLoading}>
+                  <strong>12</strong><span>{language === 'KY' ? 'Классикалык' : 'Классическая'}</span><small>{language === 'KY' ? '12 оюнчу' : '12 игроков'}</small>
+                </button>
+              </div>
+            </div>
+            <button className="play-button" onClick={() => void startSearch(selectedMode)} disabled={!profile || matchLoading}>
               {matchLoading ? <LoaderCircle className="spin" size={20} /> : <Search size={20} />}
               {matchLoading ? t.searching : t.play}
             </button>
-            <p className="free-label">✦ {t.free} ✦</p>
+            <p className="free-label">✦ {t.free} · {language === 'KY' ? 'Эки режим тең акысыз' : 'Оба режима бесплатные'} ✦</p>
           </div>
         </section>
 
@@ -261,15 +274,15 @@ export default function App() {
                 <p>{t.connected}</p>
                 <p>{t.seat}: <strong>{seatNumber ?? '—'}</strong></p>
                 {room.room_code && <p>{t.roomCode}: <strong>{room.room_code}</strong></p>}
-                <div className="player-slots">{Array.from({ length: 12 }).map((_, i) => <div key={i} className="filled">{i + 1}</div>)}</div>
+                <div className="player-slots">{Array.from({ length: room.max_players }).map((_, i) => <div key={i} className="filled">{i + 1}</div>)}</div>
                 <p>{language === 'KY' ? 'Оюнду баштоо функциясы кийинки этапта кошулат.' : 'Запуск игры будет добавлен на следующем этапе.'}</p>
               </>
             ) : (
               <>
                 <h3>{t.waitTitle}</h3>
                 <p>{searching ? t.waitText : t.find}</p>
-                <div className="match-count">{t.waitingCount}: <strong>{waiting} / 12</strong></div>
-                <div className="player-slots">{Array.from({ length: 12 }).map((_, i) => <div key={i} className={i < waiting ? 'filled' : ''}>{i + 1}</div>)}</div>
+                <div className="match-count">{t.waitingCount}: <strong>{waiting} / {selectedMode}</strong></div>
+                <div className="player-slots">{Array.from({ length: selectedMode }).map((_, i) => <div key={i} className={i < waiting ? 'filled' : ''}>{i + 1}</div>)}</div>
                 {searching && <div className="auth-status"><LoaderCircle className="spin" size={18} /> {t.searching}</div>}
                 {matchError && <p className="error-text"><AlertCircle size={16} /> {matchError}</p>}
                 {!searching && (
@@ -300,7 +313,7 @@ export default function App() {
         <section className="features">
           <h3>{language === 'KY' ? 'Оюн дүйнөсү' : 'Игровой мир'}</h3>
           <div className="feature-grid">
-            <div className="feature-card"><div className="feature-icon"><Shield /></div><b>{t.rules}</b><small>12 {t.players}</small></div>
+            <div className="feature-card"><div className="feature-icon"><Shield /></div><b>{t.rules}</b><small>8 / 12 {t.players}</small></div>
             <div className="feature-card"><div className="feature-icon"><Mic /></div><b>{t.voice}</b><small>Live voice chat</small></div>
             <div className="feature-card"><div className="feature-icon"><Trophy /></div><b>{t.rating}</b><small>Top players</small></div>
             <div className="feature-card"><div className="feature-icon gold"><Crown /></div><b>{t.vip}</b><small>Premium club</small></div>

@@ -388,3 +388,48 @@ button {
     gap: 5px;
   }
 }
+
+.mode-picker {
+  width: 100%;
+  margin: 18px 0 14px;
+}
+.mode-title {
+  color: #d8c9ae;
+  font-size: 13px;
+  margin: 0 0 10px;
+  text-align: center;
+}
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.mode-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 14px 8px;
+  border: 1px solid #594329;
+  border-radius: 12px;
+  background: #17110c;
+  color: #eee5d7;
+  cursor: pointer;
+}
+.mode-option strong {
+  color: #d9ad59;
+  font-size: 28px;
+}
+.mode-option span {
+  font-size: 13px;
+  font-weight: 700;
+}
+.mode-option small {
+  color: #9f9485;
+  font-size: 11px;
+}
+.mode-option.selected {
+  border-color: #e2b85e;
+  background: linear-gradient(145deg, #382713, #1c140d);
+  box-shadow: 0 0 0 1px rgba(226,184,94,.2), 0 0 18px rgba(226,184,94,.10);
+}
