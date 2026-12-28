@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Users, Trophy, Crown, User, Mic, Search, Shield, Moon, Star,
-  LoaderCircle, LogIn, AlertCircle
+  LoaderCircle, LogIn, AlertCircle, CheckCircle2
 } from 'lucide-react'
 
 const API_URL = 'https://mafia-kg-api.timon19991404.workers.dev'
@@ -37,6 +37,14 @@ type Profile = {
   language: string | null
 }
 
+type Room = {
+  id: string
+  status: string
+  room_code: string | null
+  current_players: number
+  max_players: number
+}
+
 export default function App() {
   const [language, setLanguage] = useState<'KY' | 'RU'>('KY')
   const [tab, setTab] = useState('home')
@@ -44,39 +52,55 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true)
   const [authError, setAuthError] = useState('')
   const [searching, setSearching] = useState(false)
+  const [matchLoading, setMatchLoading] = useState(false)
+  const [matchError, setMatchError] = useState('')
+  const [waiting, setWaiting] = useState(0)
+  const [room, setRoom] = useState<Room | null>(null)
+  const [seatNumber, setSeatNumber] = useState<number | null>(null)
 
   const t = language === 'KY'
     ? {
-        play: 'Оюнга кирүү', online: 'Азыр онлайн', players: 'оюнчу', games: 'Оюндар',
+        play: 'Оюнга кирүү', online: 'Сиз Telegram аркылуу кирдиңиз', players: 'оюнчу', games: 'Оюндар',
         rating: 'Рейтинг', profile: 'Профиль', vip: 'VIP мүмкүнчүлүктөр',
         find: '12 оюнчуну издөө', description: 'Кыргызстандын онлайн мафия дүйнөсүнө кошул!',
         rules: 'Оюндун эрежелери', voice: 'Үн менен оюн', free: 'Акысыз оюн',
         login: 'Telegram аркылуу кириңиз', loading: 'Текшерилүүдө...',
         authFail: 'Telegram авторизациясы ишке ашкан жок.', retry: 'Кайра текшерүү',
-        waiting: 'Матчмейкинг кийинки этапта кошулат.', back: 'Артка',
-        signed: 'Telegram аркылуу кирдиңиз'
+        waitTitle: 'Оюнчулар изделүүдө', waitText: '12 оюнчу чогулганда оюн бөлмөсү автоматтык түзүлөт.',
+        back: 'Башкы бетке', signed: 'Telegram аркылуу кирдиңиз',
+        waitingCount: 'Кезекте', start: 'Издөөнү баштоо', searching: 'Оюн изделүүдө...',
+        found: 'Оюн бөлмөсү табылды!', seat: 'Сиздин ордуңуз', roomCode: 'Бөлмө коду',
+        matchError: 'Оюн издөөдө ката кетти. Кайра аракет кылыңыз.',
+        retrySearch: 'Кайра издөө', connected: 'Сиз оюн бөлмөсүнө кошулдуңуз',
+        ratingSoon: 'Оюнчулардын рейтинги кийинки этапта кошулат.'
       }
     : {
-        play: 'Начать игру', online: 'Сейчас онлайн', players: 'игроков', games: 'Игры',
+        play: 'Начать игру', online: 'Вы вошли через Telegram', players: 'игроков', games: 'Игры',
         rating: 'Рейтинг', profile: 'Профиль', vip: 'VIP возможности',
         find: 'Найти 12 игроков', description: 'Присоединяйся к онлайн-мафии Кыргызстана!',
         rules: 'Правила игры', voice: 'Голосовая игра', free: 'Бесплатная игра',
         login: 'Войдите через Telegram', loading: 'Проверка...',
         authFail: 'Не удалось выполнить авторизацию Telegram.', retry: 'Повторить проверку',
-        waiting: 'Матчмейкинг будет добавлен на следующем этапе.', back: 'Назад',
-        signed: 'Вы вошли через Telegram'
+        waitTitle: 'Ищем игроков', waitText: 'Когда соберутся 12 игроков, комната создастся автоматически.',
+        back: 'На главную', signed: 'Вы вошли через Telegram',
+        waitingCount: 'В очереди', start: 'Начать поиск', searching: 'Ищем игру...',
+        found: 'Игровая комната найдена!', seat: 'Ваше место', roomCode: 'Код комнаты',
+        matchError: 'Ошибка поиска игры. Попробуйте ещё раз.',
+        retrySearch: 'Искать снова', connected: 'Вы добавлены в игровую комнату',
+        ratingSoon: 'Рейтинг игроков появится на следующем этапе.'
       }
 
-  const telegramLogin = async () => {
+  const getInitData = () => window.Telegram?.WebApp?.initData || ''
+
+  const telegramLogin = useCallback(async () => {
     setAuthLoading(true)
     setAuthError('')
     try {
       const webApp = window.Telegram?.WebApp
       if (!webApp?.initData) {
-        setAuthError(language === 'KY'
+        throw new Error(language === 'KY'
           ? 'Telegram ичинен @MafiaKG_PlayBot ботун ачып, «Играть» баскычын басыңыз.'
           : 'Откройте @MafiaKG_PlayBot внутри Telegram и нажмите «Играть».')
-        return
       }
       webApp.ready()
       webApp.expand()
@@ -97,23 +121,90 @@ export default function App() {
       else if (data.profile.language === 'ky') setLanguage('KY')
     } catch (error) {
       console.error('Telegram login error:', error)
-      setAuthError(language === 'KY' ? 'Авторизация болбой калды. Worker жана Supabase жөндөөлөрүн текшериңиз.' : 'Авторизация не прошла. Проверьте настройки Worker и Supabase.')
+      setAuthError(error instanceof Error ? error.message : t.authFail)
     } finally {
       setAuthLoading(false)
+    }
+  }, [language, t.authFail])
+
+  useEffect(() => {
+    void telegramLogin()
+  }, [telegramLogin])
+
+  const checkMatchStatus = useCallback(async () => {
+    const initData = getInitData()
+    if (!initData) return
+    const response = await fetch(`${API_URL}/api/matchmaking/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData })
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Status check failed')
+    if (data.matched && data.room) {
+      setRoom(data.room as Room)
+      setSeatNumber(typeof data.seat_number === 'number' ? data.seat_number : null)
+      setSearching(false)
+      setWaiting(12)
+    } else {
+      setWaiting(Number(data.waiting) || 0)
+      setSearching(Boolean(data.searching))
+    }
+  }, [])
+
+  const startSearch = async () => {
+    if (!profile || matchLoading) return
+    setTab('matchmaking')
+    setMatchLoading(true)
+    setMatchError('')
+    setRoom(null)
+    setSeatNumber(null)
+    try {
+      const initData = getInitData()
+      if (!initData) throw new Error(t.authFail)
+      const response = await fetch(`${API_URL}/api/matchmaking/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData })
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Matchmaking failed')
+      if (data.matched && data.room) {
+        setRoom(data.room as Room)
+        setSeatNumber(typeof data.seat_number === 'number' ? data.seat_number : null)
+        setSearching(false)
+        setWaiting(12)
+      } else {
+        setSearching(true)
+        setWaiting(Number(data.waiting) || 1)
+      }
+    } catch (error) {
+      console.error('Matchmaking join error:', error)
+      setMatchError(error instanceof Error ? error.message : t.matchError)
+      setSearching(false)
+    } finally {
+      setMatchLoading(false)
     }
   }
 
   useEffect(() => {
-    void telegramLogin()
-    // Login once when the Mini App opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const startSearch = () => {
-    setTab('matchmaking')
-    setSearching(true)
-    window.setTimeout(() => setSearching(false), 700)
-  }
+    if (!searching) return
+    let active = true
+    const poll = async () => {
+      try {
+        await checkMatchStatus()
+      } catch (error) {
+        console.error('Matchmaking status error:', error)
+        if (active) setMatchError(t.matchError)
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => { void poll() }, 3000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [searching, checkMatchStatus, t.matchError])
 
   return (
     <div className="app">
@@ -129,7 +220,7 @@ export default function App() {
         <section className="hero">
           <div className="hero-glow" />
           <div className="hero-content">
-            <div className="live"><span /> {profile ? t.signed : t.online}: <b>{profile ? '✓' : '—'}</b></div>
+            <div className="live"><span /> {profile ? t.online : t.login}</div>
             <div className="main-symbol">♠</div>
             <p className="eyebrow">WELCOME TO THE CITY</p>
             <h2>MAFIA<span>.KG</span></h2>
@@ -153,8 +244,9 @@ export default function App() {
               <div><Mic /><strong>LIVE</strong><small>{t.voice}</small></div>
             </div>
 
-            <button className="play-button" onClick={startSearch} disabled={!profile}>
-              <Search size={20} />{t.play}
+            <button className="play-button" onClick={() => void startSearch()} disabled={!profile || matchLoading}>
+              {matchLoading ? <LoaderCircle className="spin" size={20} /> : <Search size={20} />}
+              {matchLoading ? t.searching : t.play}
             </button>
             <p className="free-label">✦ {t.free} ✦</p>
           </div>
@@ -162,10 +254,31 @@ export default function App() {
 
         {tab === 'matchmaking' && (
           <section className="match-card">
-            <div className="match-icon"><Users /></div>
-            <h3>{t.find}</h3>
-            <p>{searching ? (language === 'KY' ? 'Даярдалып жатат...' : 'Подготовка...') : t.waiting}</p>
-            <div className="player-slots">{Array.from({ length: 12 }).map((_, i) => <div key={i}>{i + 1}</div>)}</div>
+            <div className="match-icon">{room ? <CheckCircle2 /> : <Users />}</div>
+            {room ? (
+              <>
+                <h3>{t.found}</h3>
+                <p>{t.connected}</p>
+                <p>{t.seat}: <strong>{seatNumber ?? '—'}</strong></p>
+                {room.room_code && <p>{t.roomCode}: <strong>{room.room_code}</strong></p>}
+                <div className="player-slots">{Array.from({ length: 12 }).map((_, i) => <div key={i} className="filled">{i + 1}</div>)}</div>
+                <p>{language === 'KY' ? 'Оюнду баштоо функциясы кийинки этапта кошулат.' : 'Запуск игры будет добавлен на следующем этапе.'}</p>
+              </>
+            ) : (
+              <>
+                <h3>{t.waitTitle}</h3>
+                <p>{searching ? t.waitText : t.find}</p>
+                <div className="match-count">{t.waitingCount}: <strong>{waiting} / 12</strong></div>
+                <div className="player-slots">{Array.from({ length: 12 }).map((_, i) => <div key={i} className={i < waiting ? 'filled' : ''}>{i + 1}</div>)}</div>
+                {searching && <div className="auth-status"><LoaderCircle className="spin" size={18} /> {t.searching}</div>}
+                {matchError && <p className="error-text"><AlertCircle size={16} /> {matchError}</p>}
+                {!searching && (
+                  <button className="play-button" onClick={() => void startSearch()} disabled={!profile || matchLoading}>
+                    <Search size={18} /> {matchError ? t.retrySearch : t.start}
+                  </button>
+                )}
+              </>
+            )}
             <button className="cancel-button" onClick={() => setTab('home')}>{t.back}</button>
           </section>
         )}
@@ -181,7 +294,7 @@ export default function App() {
         )}
 
         {tab === 'rating' && (
-          <section className="match-card"><div className="match-icon"><Trophy /></div><h3>{t.rating}</h3><p>{language === 'KY' ? 'Оюнчулардын рейтинги кийинки этапта кошулат.' : 'Рейтинг игроков появится на следующем этапе.'}</p></section>
+          <section className="match-card"><div className="match-icon"><Trophy /></div><h3>{t.rating}</h3><p>{t.ratingSoon}</p></section>
         )}
 
         <section className="features">
