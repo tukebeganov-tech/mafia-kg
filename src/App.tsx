@@ -92,7 +92,7 @@ export default function App() {
         play: 'Оюнга кирүү', online: 'Сиз Telegram аркылуу кирдиңиз', players: 'оюнчу', games: 'Оюндар',
         rating: 'Рейтинг', profile: 'Профиль', vip: 'VIP мүмкүнчүлүктөр',
         find: 'Оюн режимин тандаңыз', description: 'Кыргызстандын онлайн мафия дүйнөсүнө кошул!',
-        rules: 'Оюндун эрежелери', voice: 'Үн менен оюн', free: 'Акысыз оюн',
+        rules: 'Оюндун эрежелери', voice: 'Үн чаты (кийин)', free: 'Акысыз оюн',
         login: 'Telegram аркылуу кириңиз', loading: 'Текшерилүүдө...',
         authFail: 'Telegram авторизациясы ишке ашкан жок.', retry: 'Кайра текшерүү',
         waitTitle: 'Оюнчулар изделүүдө', waitText: 'Тандалган сандагы оюнчу чогулганда бөлмө автоматтык түзүлөт.',
@@ -107,7 +107,7 @@ export default function App() {
         play: 'Начать игру', online: 'Вы вошли через Telegram', players: 'игроков', games: 'Игры',
         rating: 'Рейтинг', profile: 'Профиль', vip: 'VIP возможности',
         find: 'Выберите режим игры', description: 'Присоединяйся к онлайн-мафии Кыргызстана!',
-        rules: 'Правила игры', voice: 'Голосовая игра', free: 'Бесплатная игра',
+        rules: 'Правила игры', voice: 'Голосовой чат (позже)', free: 'Бесплатная игра',
         login: 'Войдите через Telegram', loading: 'Проверка...',
         authFail: 'Не удалось выполнить авторизацию Telegram.', retry: 'Повторить проверку',
         waitTitle: 'Ищем игроков', waitText: 'Когда соберётся выбранное количество игроков, комната создастся автоматически.',
@@ -376,7 +376,7 @@ export default function App() {
             <div className="stats">
               <div><Users /><strong>12</strong><small>{t.players}</small></div>
               <div><Trophy /><strong>12</strong><small>{t.games}</small></div>
-              <div><Mic /><strong>LIVE</strong><small>{t.voice}</small></div>
+              <div><Mic /><strong>SOON</strong><small>{t.voice}</small></div>
             </div>
 
             <div className="mode-picker">
@@ -492,8 +492,8 @@ export default function App() {
           <h3>{language === 'KY' ? 'Оюн дүйнөсү' : 'Игровой мир'}</h3>
           <div className="feature-grid">
             <div className="feature-card"><div className="feature-icon"><Shield /></div><b>{t.rules}</b><small>8 / 12 {t.players}</small></div>
-            <div className="feature-card"><div className="feature-icon"><Mic /></div><b>{t.voice}</b><small>Live voice chat</small></div>
-            <div className="feature-card"><div className="feature-icon"><Trophy /></div><b>{t.rating}</b><small>Top players</small></div>
+            <div className="feature-card"><div className="feature-icon"><Mic /></div><b>{t.voice}</b><small>{language === "KY" ? "Кийинки жаңыртууда" : "В следующем обновлении"}</small></div>
+            <div className="feature-card"><div className="feature-icon"><Trophy /></div><b>{t.rating}</b><small>Top players</small></div><div className="feature-card bot-feature"><div className="feature-icon"><Users /></div><b>{language === "KY" ? "AI боттор менен машыгуу" : "Тренировка с AI-ботами"}</b><small>{language === "KY" ? "Сервердик боттор кийинки этапта кошулат" : "Серверные боты подключаются следующим этапом"}</small></div>
             <div className="feature-card"><div className="feature-icon gold"><Crown /></div><b>{t.vip}</b><small>Premium club</small></div>
           </div>
         </section>
