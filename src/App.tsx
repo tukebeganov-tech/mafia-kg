@@ -48,6 +48,14 @@ type MyGame = {
   is_alive?: boolean
 }
 
+type GameState = {
+  session_id: string; status: string; phase: 'night' | 'day'; round_number: number; winner: string | null;
+  phase_deadline: string | null; last_result: string | null; role: 'don' | 'mafia' | 'commissioner' | 'doctor' | 'citizen'; is_alive: boolean;
+  players: { telegram_id: number; display_name: string; is_alive: boolean; is_me: boolean }[];
+  my_actions: { action_type: string; target_telegram_id: number }[];
+  stats: { games_played: number; wins: number; losses: number; experience: number; level: number } | null;
+}
+
 type Room = {
   id: string
   status: string
@@ -73,6 +81,11 @@ export default function App() {
   const [lobbyError, setLobbyError] = useState('')
   const [myGame, setMyGame] = useState<MyGame | null>(null)
   const [roleError, setRoleError] = useState('')
+  const [gameState, setGameState] = useState<GameState | null>(null)
+  const [gameError, setGameError] = useState('')
+  const [actionBusy, setActionBusy] = useState(false)
+  const [actionMessage, setActionMessage] = useState('')
+  const [leaderboard, setLeaderboard] = useState<{telegram_id:number;display_name:string;wins:number;games_played:number;level:number;experience:number}[]>([])
 
   const t = language === 'KY'
     ? {
@@ -222,6 +235,55 @@ export default function App() {
     return () => { active = false; window.clearInterval(timer) }
   }, [room?.id, room?.status, loadMyRole])
 
+  const loadGameState = useCallback(async (roomId: string) => {
+    const initData = getInitData()
+    if (!initData) return
+    const response = await fetch(`${API_URL}/api/game/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData, roomId }) })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Game state unavailable')
+    setGameState(data.game as GameState)
+    setGameError('')
+  }, [])
+
+  const sendGameAction = async (action: 'kill' | 'heal' | 'inspect' | 'vote', targetTelegramId: number) => {
+    if (!room?.id || actionBusy) return
+    setActionBusy(true); setActionMessage('')
+    try {
+      const initData = getInitData()
+      const response = await fetch(`${API_URL}/api/game/action`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData, roomId: room.id, action, targetTelegramId }) })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Action failed')
+      const inspection = data.result?.inspection
+      if (inspection) setActionMessage(inspection.is_mafia ? (language === 'KY' ? 'Текшерүүнүн жыйынтыгы: мафия!' : 'Проверка: мафия!') : (language === 'KY' ? 'Текшерүүнүн жыйынтыгы: мафия эмес.' : 'Проверка: не мафия.'))
+      else setActionMessage(language === 'KY' ? 'Аракет кабыл алынды.' : 'Действие принято.')
+      await loadGameState(room.id)
+    } catch (error) { setActionMessage(error instanceof Error ? error.message : 'Error') }
+    finally { setActionBusy(false) }
+  }
+
+  useEffect(() => {
+    if (!room?.id || room.status !== 'playing') return
+    let active = true
+    const poll = async () => { try { if (active) await loadGameState(room.id) } catch (e) { if (active) setGameError(e instanceof Error ? e.message : 'Game error') } }
+    void poll()
+    const timer = window.setInterval(() => { void poll() }, 2500)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [room?.id, room?.status, loadGameState])
+
+  useEffect(() => {
+    if (tab !== 'rating' || !profile) return
+    let active = true
+    const load = async () => {
+      try {
+        const response = await fetch(`${API_URL}/api/rating/top`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: getInitData() }) })
+        const data = await response.json().catch(() => ({}))
+        if (response.ok && data.ok && active) setLeaderboard(data.players || [])
+      } catch (e) { console.error('Rating load failed', e) }
+    }
+    void load()
+    return () => { active = false }
+  }, [tab, profile])
+
   const startSearch = async (mode: 8 | 12 = selectedMode) => {
     if (!profile || matchLoading) return
     setSelectedMode(mode)
@@ -369,6 +431,28 @@ export default function App() {
                     {roleError && <p className="error-text">{roleError}</p>}
                   </div>
                 )}
+                {room.status === 'playing' && gameState && (
+                  <div className="game-panel">
+                    <div className="game-phase"><b>{gameState.phase === 'night' ? (language === 'KY' ? '🌙 ТҮН' : '🌙 НОЧЬ') : (language === 'KY' ? '☀️ КҮН' : '☀️ ДЕНЬ')}</b><span>{language === 'KY' ? 'Раунд' : 'Раунд'} {gameState.round_number}</span></div>
+                    {gameState.last_result && <p className="game-result">{gameState.last_result}</p>}
+                    {gameState.status === 'finished' || gameState.winner ? <h3 className="winner-text">{language === 'KY' ? 'Жеңүүчү: ' : 'Победитель: '}{gameState.winner === 'mafia' ? 'MAFIA' : (language === 'KY' ? 'ЖАРАНДАР' : 'МИРНЫЕ')}</h3> : (
+                      <>
+                        <p className="game-instruction">{!gameState.is_alive ? (language === 'KY' ? 'Сиз оюндан чыктыңыз. Көрүү режиминдесиз.' : 'Вы выбыли. Доступен режим наблюдателя.') : gameState.phase === 'night' ? (language === 'KY' ? 'Ролуңузга жараша түнкү аракетти тандаңыз.' : 'Выберите ночное действие согласно роли.') : (language === 'KY' ? 'Күндүз шектүү оюнчуга добуш бериңиз.' : 'Днём проголосуйте за подозреваемого.')}</p>
+                        {gameState.is_alive && gameState.players.filter(p => p.is_alive && !p.is_me).map(player => {
+                          const action = gameState.phase === 'day' ? 'vote' : gameState.role === 'doctor' ? 'heal' : gameState.role === 'commissioner' ? 'inspect' : (gameState.role === 'mafia' ? 'kill' : null)
+                          if (!action) return null
+                          const submitted = gameState.my_actions.some(a => a.action_type === action)
+                          return <button key={player.telegram_id} className="target-button" disabled={actionBusy || submitted} onClick={() => void sendGameAction(action, player.telegram_id)}>
+                            <span>{player.display_name}</span><small>{submitted ? (language === 'KY' ? 'Добуш/аракет берилди' : 'Уже выбрано') : action === 'kill' ? (language === 'KY' ? 'Тандоо' : 'Выбрать') : action === 'heal' ? (language === 'KY' ? 'Сактоо' : 'Лечить') : action === 'inspect' ? (language === 'KY' ? 'Текшерүү' : 'Проверить') : (language === 'KY' ? 'Добуш берүү' : 'Голосовать')}</small>
+                          </button>
+                        })}
+                      </>
+                    )}
+                    {actionMessage && <p className="game-result">{actionMessage}</p>}
+                    {gameError && <p className="error-text">{gameError}</p>}
+                    {gameState.stats && <p className="game-stats">{language === 'KY' ? 'Жеңиштер' : 'Победы'}: {gameState.stats.wins} · {language === 'KY' ? 'Деңгээл' : 'Уровень'}: {gameState.stats.level}</p>}
+                  </div>
+                )}
                 <p>{lobbyPlayers.length >= room.max_players ? t.lobbyFull : t.lobbyLoading}</p>
               </>
             ) : (
@@ -401,7 +485,7 @@ export default function App() {
         )}
 
         {tab === 'rating' && (
-          <section className="match-card"><div className="match-icon"><Trophy /></div><h3>{t.rating}</h3><p>{t.ratingSoon}</p></section>
+          <section className="match-card"><div className="match-icon"><Trophy /></div><h3>{t.rating}</h3>{leaderboard.length ? leaderboard.map((p,i) => <div className="rating-row" key={p.telegram_id}><b>#{i+1} {p.display_name}</b><span>🏆 {p.wins} · LVL {p.level}</span></div>) : <p>{t.ratingSoon}</p>}</section>
         )}
 
         <section className="features">
