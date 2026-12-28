@@ -37,6 +37,17 @@ type Profile = {
   language: string | null
 }
 
+type LobbyPlayer = { telegram_id: number; seat_number: number; status: string; display_name: string; username: string | null; is_me: boolean }
+
+type MyGame = {
+  started: boolean
+  session_id?: string
+  phase?: string
+  round_number?: number
+  role?: 'don' | 'mafia' | 'commissioner' | 'doctor' | 'citizen'
+  is_alive?: boolean
+}
+
 type Room = {
   id: string
   status: string
@@ -58,6 +69,10 @@ export default function App() {
   const [room, setRoom] = useState<Room | null>(null)
   const [seatNumber, setSeatNumber] = useState<number | null>(null)
   const [selectedMode, setSelectedMode] = useState<8 | 12>(12)
+  const [lobbyPlayers, setLobbyPlayers] = useState<LobbyPlayer[]>([])
+  const [lobbyError, setLobbyError] = useState('')
+  const [myGame, setMyGame] = useState<MyGame | null>(null)
+  const [roleError, setRoleError] = useState('')
 
   const t = language === 'KY'
     ? {
@@ -73,7 +88,7 @@ export default function App() {
         found: 'Оюн бөлмөсү табылды!', seat: 'Сиздин ордуңуз', roomCode: 'Бөлмө коду',
         matchError: 'Оюн издөөдө ката кетти. Кайра аракет кылыңыз.',
         retrySearch: 'Кайра издөө', connected: 'Сиз оюн бөлмөсүнө кошулдуңуз',
-        ratingSoon: 'Оюнчулардын рейтинги кийинки этапта кошулат.'
+        ratingSoon: 'Оюнчулардын рейтинги кийинки этапта кошулат.', lobby: 'Оюн бөлмөсү', lobbyPlayers: 'Оюнчулар', lobbyFull: 'Бөлмө толду', lobbyLoading: 'Оюнчулар жүктөлүүдө...', lobbyErrorText: 'Бөлмөнү жүктөө мүмкүн болгон жок.'
       }
     : {
         play: 'Начать игру', online: 'Вы вошли через Telegram', players: 'игроков', games: 'Игры',
@@ -88,7 +103,7 @@ export default function App() {
         found: 'Игровая комната найдена!', seat: 'Ваше место', roomCode: 'Код комнаты',
         matchError: 'Ошибка поиска игры. Попробуйте ещё раз.',
         retrySearch: 'Искать снова', connected: 'Вы добавлены в игровую комнату',
-        ratingSoon: 'Рейтинг игроков появится на следующем этапе.'
+        ratingSoon: 'Рейтинг игроков появится на следующем этапе.', lobby: 'Игровая комната', lobbyPlayers: 'Игроки', lobbyFull: 'Комната заполнена', lobbyLoading: 'Загружаем игроков...', lobbyErrorText: 'Не удалось загрузить комнату.'
       }
 
   const getInitData = () => window.Telegram?.WebApp?.initData || ''
@@ -153,6 +168,60 @@ export default function App() {
     }
   }, [selectedMode])
 
+  const loadLobby = useCallback(async (roomId: string) => {
+    const initData = getInitData()
+    if (!initData) return
+    const response = await fetch(`${API_URL}/api/room/lobby`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData, roomId })
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || !data.ok) throw new Error(data.error || t.lobbyErrorText)
+    setLobbyPlayers(Array.isArray(data.players) ? data.players as LobbyPlayer[] : [])
+    setRoom(data.room as Room)
+    setLobbyError('')
+  }, [t.lobbyErrorText])
+
+  useEffect(() => {
+    if (!room?.id) return
+    let active = true
+    const pollLobby = async () => {
+      try { if (active) await loadLobby(room.id) }
+      catch (error) { if (active) setLobbyError(error instanceof Error ? error.message : t.lobbyErrorText) }
+    }
+    void pollLobby()
+    const timer = window.setInterval(() => { void pollLobby() }, 3000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [room?.id, loadLobby, t.lobbyErrorText])
+
+  const loadMyRole = useCallback(async (roomId: string) => {
+    const initData = getInitData()
+    if (!initData) return
+    const response = await fetch(`${API_URL}/api/game/my-role`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData, roomId })
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Role request failed')
+    if (data.started) setMyGame(data as MyGame)
+    else setMyGame({ started: false })
+    setRoleError('')
+  }, [])
+
+  useEffect(() => {
+    if (!room?.id || room.status !== 'playing') return
+    let active = true
+    const pollRole = async () => {
+      try { if (active) await loadMyRole(room.id) }
+      catch (error) { if (active) setRoleError(error instanceof Error ? error.message : 'Role loading failed') }
+    }
+    void pollRole()
+    const timer = window.setInterval(() => { void pollRole() }, 3000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [room?.id, room?.status, loadMyRole])
+
   const startSearch = async (mode: 8 | 12 = selectedMode) => {
     if (!profile || matchLoading) return
     setSelectedMode(mode)
@@ -160,6 +229,8 @@ export default function App() {
     setMatchLoading(true)
     setMatchError('')
     setRoom(null)
+    setLobbyPlayers([])
+    setLobbyError('')
     setSeatNumber(null)
     try {
       const initData = getInitData()
@@ -274,8 +345,31 @@ export default function App() {
                 <p>{t.connected}</p>
                 <p>{t.seat}: <strong>{seatNumber ?? '—'}</strong></p>
                 {room.room_code && <p>{t.roomCode}: <strong>{room.room_code}</strong></p>}
-                <div className="player-slots">{Array.from({ length: room.max_players }).map((_, i) => <div key={i} className="filled">{i + 1}</div>)}</div>
-                <p>{language === 'KY' ? 'Оюнду баштоо функциясы кийинки этапта кошулат.' : 'Запуск игры будет добавлен на следующем этапе.'}</p>
+                <div className="match-count">{t.lobbyPlayers}: <strong>{lobbyPlayers.length} / {room.max_players}</strong></div>
+                <div className="player-slots">{Array.from({ length: room.max_players }).map((_, i) => { const player = lobbyPlayers.find(item => Number(item.seat_number) === i + 1); return <div key={i} className={player ? 'filled' : ''} title={player?.display_name || ''}>{player ? (player.is_me ? 'Сиз' : player.display_name.slice(0, 10)) : i + 1}</div> })}</div>
+                {lobbyError && <p className="error-text">{lobbyError}</p>}
+                {room.status === 'playing' && (
+                  <div className="role-card">
+                    {myGame?.started ? (
+                      <>
+                        <p className="role-kicker">{language === 'KY' ? 'СИЗДИН РОЛУҢУЗ' : 'ВАША РОЛЬ'}</p>
+                        <h2>{({
+                          don: 'ДОН',
+                          mafia: 'МАФИЯ',
+                          commissioner: 'КОМИССАР',
+                          doctor: language === 'KY' ? 'ДАРЫГЕР' : 'ДОКТОР',
+                          citizen: language === 'KY' ? 'ЖАРАН' : 'МИРНЫЙ ЖИТЕЛЬ'
+                        } as const)[myGame.role || 'citizen']}</h2>
+                        <p>{(language === 'KY' ? 'Түнкү фаза' : 'Ночная фаза')} · {myGame.round_number || 1}</p>
+                        <p>{myGame.is_alive ? (language === 'KY' ? 'Сиз оюндасыз' : 'Вы в игре') : (language === 'KY' ? 'Оюндан чыктыңыз' : 'Вы выбыли')}</p>
+                      </>
+                    ) : (
+                      <p>{language === 'KY' ? 'Ролдор бөлүштүрүлүүдө...' : 'Распределяем роли...'}</p>
+                    )}
+                    {roleError && <p className="error-text">{roleError}</p>}
+                  </div>
+                )}
+                <p>{lobbyPlayers.length >= room.max_players ? t.lobbyFull : t.lobbyLoading}</p>
               </>
             ) : (
               <>

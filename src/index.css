@@ -433,3 +433,8 @@ button {
   background: linear-gradient(145deg, #382713, #1c140d);
   box-shadow: 0 0 0 1px rgba(226,184,94,.2), 0 0 18px rgba(226,184,94,.10);
 }
+
+.role-card{margin:18px 0;padding:22px;border:1px solid #b98a43;border-radius:14px;background:linear-gradient(145deg,#2b2115,#11100e);text-align:center}
+.role-card h2{margin:8px 0;color:#e7bd70;font-size:30px;letter-spacing:2px}
+.role-card p{color:#c7b89f;font-size:12px}
+.role-kicker{letter-spacing:3px;color:#e7bd70!important;font-weight:800}
