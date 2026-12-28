@@ -1,4 +1,5 @@
-import { useState } from 'react'
+
+import { useEffect, useState } from 'react'
 import {
   Users,
   Trophy,
@@ -8,12 +9,47 @@ import {
   Search,
   Shield,
   Moon,
-  Star
+  Star,
+  Loader2,
+  LogIn
 } from 'lucide-react'
+
+const API_URL = 'https://mafia-kg-api.timon19991404.workers.dev'
+
+declare global {
+  interface Window {
+    Telegram?: {
+      WebApp?: {
+        initData: string
+        initDataUnsafe: {
+          user?: {
+            id: number
+            first_name?: string
+            last_name?: string
+            username?: string
+            photo_url?: string
+          }
+        }
+        ready: () => void
+        expand: () => void
+      }
+    }
+  }
+}
+
+type Profile = {
+  telegram_id: number
+  username: string | null
+  display_name: string
+  language: string
+}
 
 export default function App() {
   const [language, setLanguage] = useState<'KY' | 'RU'>('KY')
   const [tab, setTab] = useState('home')
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   const t = language === 'KY'
     ? {
@@ -28,7 +64,14 @@ export default function App() {
         description: 'Кыргызстандын онлайн мафия дүйнөсүнө кошул!',
         rules: 'Оюндун эрежелери',
         voice: 'Үн менен оюн',
-        free: 'Акысыз оюн'
+        free: 'Акысыз оюн',
+        loading: 'Катталууда...',
+        login: 'Telegram аркылуу кирүү',
+        noTelegram: 'Оюнга Telegram аркылуу кириңиз.',
+        retry: 'Кайра аракет кылуу',
+        cancel: 'Артка',
+        waiting: 'Оюнчулар чогултулууда...',
+        account: 'Сиздин профилиңиз'
       }
     : {
         play: 'Начать игру',
@@ -42,8 +85,61 @@ export default function App() {
         description: 'Присоединяйся к онлайн-мафии Кыргызстана!',
         rules: 'Правила игры',
         voice: 'Голосовая игра',
-        free: 'Бесплатная игра'
+        free: 'Бесплатная игра',
+        loading: 'Регистрация...',
+        login: 'Войти через Telegram',
+        noTelegram: 'Войдите в игру через Telegram.',
+        retry: 'Повторить',
+        cancel: 'Назад',
+        waiting: 'Ищем игроков...',
+        account: 'Ваш профиль'
       }
+
+  async function telegramLogin() {
+    setError('')
+    setLoading(true)
+
+    try {
+      const initData = window.Telegram?.WebApp?.initData
+
+      if (!initData) {
+        throw new Error(t.noTelegram)
+      }
+
+      const response = await fetch(`${API_URL}/api/auth/telegram`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ initData })
+      })
+
+      const result = await response.json()
+
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || 'Login failed')
+      }
+
+      setProfile(result.profile)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Authentication failed'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    const telegram = window.Telegram?.WebApp
+
+    if (telegram) {
+      telegram.ready()
+      telegram.expand()
+    }
+
+    telegramLogin()
+  }, [])
 
   return (
     <div className="app">
@@ -67,6 +163,7 @@ export default function App() {
       <main>
         <section className="hero">
           <div className="hero-glow" />
+
           <div className="hero-content">
             <div className="live">
               <span /> {t.online}: <b>128</b>
@@ -96,13 +193,39 @@ export default function App() {
               </div>
             </div>
 
-            <button
-              className="play-button"
-              onClick={() => setTab('matchmaking')}
-            >
-              <Search size={20} />
-              {t.play}
-            </button>
+            {loading ? (
+              <button className="play-button" disabled>
+                <Loader2 className="spin" size={20} />
+                {t.loading}
+              </button>
+            ) : profile ? (
+              <button
+                className="play-button"
+                onClick={() => setTab('matchmaking')}
+              >
+                <Search size={20} />
+                {t.play}
+              </button>
+            ) : (
+              <button
+                className="play-button"
+                onClick={telegramLogin}
+              >
+                <LogIn size={20} />
+                {t.retry}
+              </button>
+            )}
+
+            {profile && (
+              <div className="login-status">
+                <span className="status-dot" />
+                {profile.display_name}
+              </div>
+            )}
+
+            {error && (
+              <p className="auth-error">{error}</p>
+            )}
 
             <p className="free-label">✦ {t.free} ✦</p>
           </div>
@@ -112,22 +235,50 @@ export default function App() {
           <section className="match-card">
             <div className="match-icon"><Users /></div>
             <h3>{t.find}</h3>
-            <p>
-              {language === 'KY'
-                ? 'Система сага автоматтык түрдө оюнчуларды табат.'
-                : 'Система автоматически подберёт игроков.'}
-            </p>
+            <p>{t.waiting}</p>
+
             <div className="player-slots">
               {Array.from({ length: 12 }).map((_, i) => (
                 <div key={i}>{i + 1}</div>
               ))}
             </div>
+
             <button
               className="cancel-button"
               onClick={() => setTab('home')}
             >
-              {language === 'KY' ? 'Артка' : 'Назад'}
+              {t.cancel}
             </button>
+          </section>
+        )}
+
+        {tab === 'profile' && (
+          <section className="match-card">
+            <div className="match-icon"><User /></div>
+            <h3>{t.account}</h3>
+
+            {profile ? (
+              <>
+                <p>{profile.display_name}</p>
+                <p>
+                  {profile.username
+                    ? `@${profile.username}`
+                    : `ID: ${profile.telegram_id}`}
+                </p>
+              </>
+            ) : (
+              <p>{error || t.noTelegram}</p>
+            )}
+          </section>
+        )}
+
+        {tab === 'rating' && (
+          <section className="match-card">
+            <div className="match-icon"><Trophy /></div>
+            <h3>{t.rating}</h3>
+            <p>{language === 'KY'
+              ? 'Рейтинг азырынча даярдалууда.'
+              : 'Рейтинг пока готовится.'}</p>
           </section>
         )}
 
@@ -184,17 +335,26 @@ export default function App() {
           <small>{language === 'KY' ? 'Башкы' : 'Главная'}</small>
         </button>
 
-        <button onClick={() => setTab('matchmaking')}>
+        <button
+          className={tab === 'matchmaking' ? 'active' : ''}
+          onClick={() => setTab('matchmaking')}
+        >
           <Users />
           <small>{t.games}</small>
         </button>
 
-        <button onClick={() => setTab('rating')}>
+        <button
+          className={tab === 'rating' ? 'active' : ''}
+          onClick={() => setTab('rating')}
+        >
           <Trophy />
           <small>{t.rating}</small>
         </button>
 
-        <button onClick={() => setTab('profile')}>
+        <button
+          className={tab === 'profile' ? 'active' : ''}
+          onClick={() => setTab('profile')}
+        >
           <User />
           <small>{t.profile}</small>
         </button>
